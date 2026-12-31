@@ -1,16 +1,38 @@
 import httpx
 import os
 import asyncio
+import ipaddress
 import logging
+import socket
+from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
 
 _JINA_API_KEY = os.getenv("JINA_API_KEY", "")
 
+def _is_safe_public_url(raw_url: str) -> bool:
+    try:
+        parsed = urlparse(raw_url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return False
+        host = parsed.hostname.lower()
+        if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+            return False
+        for info in socket.getaddrinfo(host, None):
+            ip = ipaddress.ip_address(info[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                return False
+        return True
+    except Exception:
+        return False
+
 async def web_scraper(url: str, max_length: int = 10000) -> str:
     """
     Scrapes a website and returns clean markdown text using Jina Reader API.
     """
+    if not _is_safe_public_url(url):
+        return f"Blocked unsafe URL: {url}"
+
     jina_url = f"https://r.jina.ai/{url}"
     
     headers = {
